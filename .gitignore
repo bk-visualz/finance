@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# personal finance data — never commit
+/data/
+*.xlsx
+.env*.local
+!.env.example

@@ -1,26 +1,68 @@
 @import "tailwindcss";
+@import "@fontsource-variable/lexend";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --font-sans: "Lexend Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-navy: #141a2e;
+  --color-navy-2: #1d2440;
+  --color-page: #eceef1;
+  --color-line: #eef0f3;
+  --color-muted: #8a8f9c;
+  --color-ink: #16181d;
+  --color-soft: #f4f5f7;
+  --color-gold: #f2b632;
+  --color-income: #1aa572;
+  --color-expense: #f0325a;
+  --color-saving: #4a8df0;
+  --color-debt: #7c6be6;
+  --color-transfer: #b9bcc4;
+  --radius-card: 22px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* striped "unbudgeted / other" fill */
+.hatch {
+  background-image: repeating-linear-gradient(135deg, #d9dce2 0 2px, transparent 2px 6px);
+}
+
+.card {
+  background: white;
+  border-radius: var(--radius-card);
+  padding: 20px 22px;
+}
+.card-dark {
+  background: radial-gradient(120% 140% at 0% 0%, #2a3150 0%, var(--color-navy) 55%, #0e1222 100%);
+  color: white;
+  border-radius: var(--radius-card);
+  padding: 20px 22px;
+}
+
+.num-input {
+  @apply w-full rounded-lg bg-soft px-2 py-1 text-right text-[13px] outline-none ring-0 focus:bg-white focus:ring-2 focus:ring-ink/10;
+}
+
+.tbl th {
+  @apply px-2 py-2 text-left text-[11px] font-normal text-muted whitespace-nowrap;
+}
+.tbl td {
+  @apply px-2 py-[7px] text-[12.5px] whitespace-nowrap;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #cfd3da;
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: content-box;
 }
