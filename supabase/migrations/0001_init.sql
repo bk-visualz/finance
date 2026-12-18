@@ -140,3 +140,9 @@ create index on rules (set_category_id);
 create index on bills (user_id);
 create index on goals (user_id);
 create index on account_snapshots (user_id);
+
+-- Newer Supabase projects don't expose SQL-created tables to the API roles by default.
+-- Signed-in users get table access (row-level security above still limits them to their own rows); anon gets none.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on profiles, accounts, categories, account_snapshots, bills, goals, transactions, budgets, rules to authenticated;
+revoke all on profiles, accounts, categories, account_snapshots, bills, goals, transactions, budgets, rules from anon;

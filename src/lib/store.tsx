@@ -104,7 +104,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
       setStatus("ready");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : String(e));
       setStatus("error");
     }
   }, [mode]);
