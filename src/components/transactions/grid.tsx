@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import clsx from "clsx";
-import { ArrowDown, ArrowUp, ArrowUpDown, CircleAlert, Download, Filter, Pencil, Plus, Repeat, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, CircleAlert, Download, Filter, Pencil, Plus, Repeat, Trash2, Upload, X } from "lucide-react";
 import { useReady } from "@/lib/store";
 import { fmtMoney } from "@/lib/finance";
 import { BUCKETS, BUCKET_COLOR, BUCKET_LABEL, type Bucket, type Transaction, type TxnStatus } from "@/lib/types";
-import { Btn, InlineInput, PageHeader, Pager, Select, downloadCsv } from "../ui";
+import { Btn, InlineInput, PageHeader, Pager, Segmented, Select, downloadCsv } from "../ui";
 import { ImportDialog } from "./import";
 
 type SortKey = "date" | "description" | "amount" | "account" | "bucket" | "category";
@@ -24,6 +24,8 @@ export function TxnGrid({ status }: { status: TxnStatus }) {
   const [page, setPage] = useState(0);
   const [per, setPer] = useState(50);
   const [importing, setImporting] = useState(false);
+  const [grouped, setGrouped] = useState(true);
+  const [openKeys, setOpenKeys] = useState<Set<string> | null>(null);
 
   const acctName = (id: string | null) => (id ? ix.acctById.get(id)?.name ?? "" : "");
   const catName = (id: string | null) => (id ? ix.catById.get(id)?.name ?? "" : "");
@@ -101,6 +103,168 @@ export function TxnGrid({ status }: { status: TxnStatus }) {
     setPage(0);
   };
 
+  const renderRow = (t: Transaction) => {
+                const cat = t.category_id ? ix.catById.get(t.category_id) : null;
+                const err = isError(t);
+                return (
+                  <tr key={t.id} className={clsx("border-b border-line", selected.has(t.id) && "bg-soft")}>
+                    <td>
+                      <input type="checkbox" checked={selected.has(t.id)} onChange={(e) => { const n = new Set(selected); if (e.target.checked) n.add(t.id); else n.delete(t.id); setSelected(n); }} />
+                    </td>
+                    <td className="text-muted">{edit ? <InlineInput type="date" value={t.date} onCommit={(v) => v && save(t, { date: v })} className="w-[130px]" /> : t.date.split("-").reverse().join("/")}</td>
+                    <td className="max-w-[260px]">{edit ? <InlineInput value={t.description} placeholder="Enter a description" onCommit={(v) => save(t, { description: v })} className="w-[240px]" /> : <span className="block truncate">{t.description || <span className="text-muted">—</span>}</span>}</td>
+                    <td className={clsx("text-right", t.amount < 0 ? "text-expense" : "text-income")}>
+                      {edit ? <InlineInput type="number" value={t.amount} onCommit={(v) => save(t, { amount: Number(v) || 0 })} className="w-[100px] text-right" /> : fmtMoney(t.amount, { cents: true, parens: false })}
+                    </td>
+                    <td>
+                      <Select value={t.account_id ?? ""} onChange={(v) => save(t, { account_id: v || null })} options={[{ value: "", label: "—" }, ...data.accounts.map((a) => ({ value: a.id, label: a.name }))]} className="w-[150px]" />
+                    </td>
+                    <td>
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-[7px] w-[7px] rounded-full" style={{ background: t.bucket ? BUCKET_COLOR[t.bucket] : "#e3e5ea" }} />
+                        <Select value={t.bucket ?? ""} onChange={(v) => save(t, { bucket: (v || null) as Bucket | null, category_id: cat && cat.bucket === v ? cat.id : null })} options={[{ value: "", label: "Select…" }, ...BUCKETS.map((b) => ({ value: b, label: BUCKET_LABEL[b] }))]} className="w-[130px]" />
+                      </span>
+                    </td>
+                    <td>
+                      {t.bucket ? (
+                        <Select
+                          value={t.category_id ?? ""}
+                          onChange={(v) => save(t, { category_id: v || null })}
+                          options={[{ value: "", label: "Select a category" }, ...ix.groups[t.bucket].flatMap((g) => g.children.filter((c) => c.enabled || c.id === t.category_id)).map((c) => ({ value: c.id, label: c.name }))]}
+                          className={clsx("w-[180px]", err && "ring-1 ring-expense/40 rounded-full")}
+                        />
+                      ) : (
+                        <span className="text-[11.5px] text-muted">Select a Category Type first</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className="flex items-center gap-1">
+                        <button title="Subscription" onClick={() => save(t, { is_subscription: !t.is_subscription })} className={clsx("rounded-full p-1", t.is_subscription ? "bg-debt/15 text-debt" : "text-muted/50 hover:text-muted")}>
+                          <Repeat size={11} />
+                        </button>
+                        {edit ? (
+                          <InlineInput value={t.tags.join(", ")} placeholder="tags" onCommit={(v) => save(t, { tags: v.split(",").map((s) => s.trim()).filter(Boolean) })} className="w-[110px] text-[11.5px]" />
+                        ) : (
+                          t.tags.map((g) => <span key={g} className="rounded-full bg-soft px-2 py-0.5 text-[10.5px]">{g}</span>)
+                        )}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={clsx("flex items-center gap-1 text-[11.5px]", err ? "text-expense" : "text-income")}>
+                        {err ? <CircleAlert size={12} /> : "✓"} {err ? "Needs category" : t.source === "manual" ? "Manual" : t.source === "import" ? "Imported" : t.source}
+                      </span>
+                    </td>
+                  </tr>
+                );
+  };
+
+  /* ---- year → month accordion ---- */
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const asc = sort.key === "date" && !sort.desc;
+  const years = useMemo(() => {
+    const y = new Map<string, Map<string, Transaction[]>>();
+    for (const t of rows) {
+      const yy = t.date.slice(0, 4),
+        mm = t.date.slice(0, 7);
+      if (!y.has(yy)) y.set(yy, new Map());
+      const ms = y.get(yy)!;
+      if (!ms.has(mm)) ms.set(mm, []);
+      ms.get(mm)!.push(t);
+    }
+    const order = (a: string, b: string) => (asc ? a.localeCompare(b) : b.localeCompare(a));
+    return [...y.entries()].sort(([a], [b]) => order(a, b)).map(([year, ms]) => ({ year, months: [...ms.entries()].sort(([a], [b]) => order(a, b)).map(([month, txns]) => ({ month, txns })) }));
+  }, [rows, asc]);
+  const latestMonth = rows.reduce((m, t) => (t.date.slice(0, 7) > m ? t.date.slice(0, 7) : m), "");
+  const open = openKeys ?? new Set(latestMonth ? [latestMonth.slice(0, 4), latestMonth] : []);
+  const toggleKey = (k: string) => {
+    const n = new Set(open);
+    if (n.has(k)) n.delete(k);
+    else n.add(k);
+    setOpenKeys(n);
+  };
+  const allKeys = years.flatMap((y) => [y.year, ...y.months.map((m) => m.month)]);
+  const allOpen = allKeys.length > 0 && allKeys.every((k) => open.has(k));
+  const visible = grouped ? years.flatMap((y) => (open.has(y.year) ? y.months.filter((m) => open.has(m.month)).flatMap((m) => m.txns) : [])) : shown;
+
+  const totals = (txns: Transaction[]) => {
+    let inn = 0,
+      out = 0;
+    for (const t of txns) if (t.amount >= 0) inn += t.amount;
+      else out += t.amount;
+    return { inn, out, net: inn + out };
+  };
+  const Totals = ({ txns }: { txns: Transaction[] }) => {
+    const x = totals(txns);
+    return (
+      <span className="ml-auto flex items-center gap-4 text-[11.5px] font-normal">
+        <span className="text-muted">{txns.length} transaction{txns.length === 1 ? "" : "s"}</span>
+        <span className="text-income">In {fmtMoney(x.inn, { cents: true })}</span>
+        <span className="text-expense">Out {fmtMoney(-x.out, { cents: true })}</span>
+        <span className="w-[120px] text-right font-medium text-ink">Net {fmtMoney(x.net, { cents: true, parens: false })}</span>
+      </span>
+    );
+  };
+  const GroupCheck = ({ txns }: { txns: Transaction[] }) => (
+    <input
+      type="checkbox"
+      aria-label="Select all in this group"
+      checked={txns.length > 0 && txns.every((t) => selected.has(t.id))}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => {
+        const n = new Set(selected);
+        txns.forEach((t) => (e.target.checked ? n.add(t.id) : n.delete(t.id)));
+        setSelected(n);
+      }}
+    />
+  );
+
+  const groupedBody = years.map(({ year, months }) => {
+    const yOpen = open.has(year);
+    const yTx = months.flatMap((m) => m.txns);
+    return (
+      <Fragment key={year}>
+        <tr className="cursor-pointer bg-navy text-white" onClick={() => toggleKey(year)}>
+          <td className="rounded-l-lg">
+            <GroupCheck txns={yTx} />
+          </td>
+          <td colSpan={8} className="rounded-r-lg">
+            <span className="flex items-center gap-2 text-[13px] font-medium">
+              {yOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {year}
+              <span className="flex flex-1 text-white/70 [&_*]:!text-white/80">
+                <Totals txns={yTx} />
+              </span>
+            </span>
+          </td>
+        </tr>
+        {yOpen &&
+          months.map(({ month, txns }) => {
+            const mOpen = open.has(month);
+            return (
+              <Fragment key={month}>
+                <tr className="cursor-pointer bg-soft hover:bg-[#eceef1]" onClick={() => toggleKey(month)}>
+                  <td className="rounded-l-lg">
+                    <GroupCheck txns={txns} />
+                  </td>
+                  <td colSpan={8} className="rounded-r-lg">
+                    <span className="flex items-center gap-2 font-medium">
+                      {mOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      {MONTHS[Number(month.slice(5, 7)) - 1]} {year}
+                      <Totals txns={txns} />
+                    </span>
+                  </td>
+                </tr>
+                {mOpen && txns.map(renderRow)}
+              </Fragment>
+            );
+          })}
+        <tr aria-hidden>
+          <td colSpan={9} className="h-2 p-0!" />
+        </tr>
+      </Fragment>
+    );
+  });
+
   return (
     <>
       <PageHeader eyebrow="Transactions" title={TITLE[status]} info={status === "posted" ? "Every transaction counted in your budgets and reports." : status === "pending" ? "Transactions waiting to be reviewed. They don't count until you post them." : "Transactions you've chosen to ignore (duplicates, internal moves)."}>
@@ -124,6 +288,12 @@ export function TxnGrid({ status }: { status: TxnStatus }) {
           <button onClick={addTxn} className="flex items-center gap-1 rounded-full bg-soft px-3 py-1 text-[11.5px]">
             <Plus size={12} /> Add Transaction
           </button>
+          <Segmented options={[{ value: "month", label: "By month" }, { value: "list", label: "List" }]} value={grouped ? "month" : "list"} onChange={(v) => setGrouped(v === "month")} />
+          {grouped && years.length > 0 && (
+            <button onClick={() => setOpenKeys(allOpen ? new Set() : new Set(allKeys))} className="rounded-full bg-soft px-3 py-1 text-[11.5px]">
+              {allOpen ? "Collapse all" : "Expand all"}
+            </button>
+          )}
           <input value={q.text} onChange={(e) => set("text", e.target.value)} placeholder="Search descriptions" className="ml-2 w-56 rounded-full bg-soft px-3 py-1 text-[12px] outline-none" />
           <button onClick={() => setShowFilters(!showFilters)} className={clsx("flex items-center gap-1 rounded-full px-3 py-1 text-[11.5px]", activeFilters ? "bg-ink text-white" : "bg-soft")}>
             <Filter size={11} /> Filters{activeFilters ? ` (${activeFilters})` : ""}
@@ -179,7 +349,7 @@ export function TxnGrid({ status }: { status: TxnStatus }) {
             <thead>
               <tr>
                 <th className="w-6">
-                  <input type="checkbox" checked={shown.length > 0 && shown.every((t) => selected.has(t.id))} onChange={(e) => { const n = new Set(selected); shown.forEach((t) => (e.target.checked ? n.add(t.id) : n.delete(t.id))); setSelected(n); }} />
+                  <input type="checkbox" checked={visible.length > 0 && visible.every((t) => selected.has(t.id))} onChange={(e) => { const n = new Set(selected); visible.forEach((t) => (e.target.checked ? n.add(t.id) : n.delete(t.id))); setSelected(n); }} />
                 </th>
                 <H k="date">Date</H>
                 <H k="description">Description</H>
@@ -192,65 +362,12 @@ export function TxnGrid({ status }: { status: TxnStatus }) {
               </tr>
             </thead>
             <tbody>
-              {shown.map((t) => {
-                const cat = t.category_id ? ix.catById.get(t.category_id) : null;
-                const err = isError(t);
-                return (
-                  <tr key={t.id} className={clsx("border-b border-line", selected.has(t.id) && "bg-soft")}>
-                    <td>
-                      <input type="checkbox" checked={selected.has(t.id)} onChange={(e) => { const n = new Set(selected); if (e.target.checked) n.add(t.id); else n.delete(t.id); setSelected(n); }} />
-                    </td>
-                    <td className="text-muted">{edit ? <InlineInput type="date" value={t.date} onCommit={(v) => v && save(t, { date: v })} className="w-[130px]" /> : t.date.split("-").reverse().join("/")}</td>
-                    <td className="max-w-[260px]">{edit ? <InlineInput value={t.description} placeholder="Enter a description" onCommit={(v) => save(t, { description: v })} className="w-[240px]" /> : <span className="block truncate">{t.description || <span className="text-muted">—</span>}</span>}</td>
-                    <td className={clsx("text-right", t.amount < 0 ? "text-expense" : "text-income")}>
-                      {edit ? <InlineInput type="number" value={t.amount} onCommit={(v) => save(t, { amount: Number(v) || 0 })} className="w-[100px] text-right" /> : fmtMoney(t.amount, { cents: true, parens: false })}
-                    </td>
-                    <td>
-                      <Select value={t.account_id ?? ""} onChange={(v) => save(t, { account_id: v || null })} options={[{ value: "", label: "—" }, ...data.accounts.map((a) => ({ value: a.id, label: a.name }))]} className="w-[150px]" />
-                    </td>
-                    <td>
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-[7px] w-[7px] rounded-full" style={{ background: t.bucket ? BUCKET_COLOR[t.bucket] : "#e3e5ea" }} />
-                        <Select value={t.bucket ?? ""} onChange={(v) => save(t, { bucket: (v || null) as Bucket | null, category_id: cat && cat.bucket === v ? cat.id : null })} options={[{ value: "", label: "Select…" }, ...BUCKETS.map((b) => ({ value: b, label: BUCKET_LABEL[b] }))]} className="w-[130px]" />
-                      </span>
-                    </td>
-                    <td>
-                      {t.bucket ? (
-                        <Select
-                          value={t.category_id ?? ""}
-                          onChange={(v) => save(t, { category_id: v || null })}
-                          options={[{ value: "", label: "Select a category" }, ...ix.groups[t.bucket].flatMap((g) => g.children.filter((c) => c.enabled || c.id === t.category_id)).map((c) => ({ value: c.id, label: c.name }))]}
-                          className={clsx("w-[180px]", err && "ring-1 ring-expense/40 rounded-full")}
-                        />
-                      ) : (
-                        <span className="text-[11.5px] text-muted">Select a Category Type first</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className="flex items-center gap-1">
-                        <button title="Subscription" onClick={() => save(t, { is_subscription: !t.is_subscription })} className={clsx("rounded-full p-1", t.is_subscription ? "bg-debt/15 text-debt" : "text-muted/50 hover:text-muted")}>
-                          <Repeat size={11} />
-                        </button>
-                        {edit ? (
-                          <InlineInput value={t.tags.join(", ")} placeholder="tags" onCommit={(v) => save(t, { tags: v.split(",").map((s) => s.trim()).filter(Boolean) })} className="w-[110px] text-[11.5px]" />
-                        ) : (
-                          t.tags.map((g) => <span key={g} className="rounded-full bg-soft px-2 py-0.5 text-[10.5px]">{g}</span>)
-                        )}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={clsx("flex items-center gap-1 text-[11.5px]", err ? "text-expense" : "text-income")}>
-                        {err ? <CircleAlert size={12} /> : "✓"} {err ? "Needs category" : t.source === "manual" ? "Manual" : t.source === "import" ? "Imported" : t.source}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
+              {grouped ? groupedBody : shown.map(renderRow)}
             </tbody>
           </table>
           {!rows.length && <p className="py-10 text-center text-[12.5px] text-muted">No transactions here.</p>}
         </div>
-        <Pager page={page} pages={pages} setPage={setPage} perPage={per} setPerPage={setPer} />
+        {!grouped && <Pager page={page} pages={pages} setPage={setPage} perPage={per} setPerPage={setPer} />}
       </section>
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </>
